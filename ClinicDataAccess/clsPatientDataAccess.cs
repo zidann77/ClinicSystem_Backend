@@ -137,6 +137,8 @@ namespace ClinicDataAccess
                     {
                         list.Add(new PatientFullDTO
                         {
+                            Id = (int)reader["ID"],
+                            PersonID= (int)reader["PersonID"],
                             FirstName = reader["FirstName"].ToString() ?? string.Empty,
                             SecondName = reader["SecondName"].ToString() ?? string.Empty,
                             LastName = reader["LastName"].ToString() ?? string.Empty,
@@ -150,6 +152,35 @@ namespace ClinicDataAccess
                 }
             }
             return list;
+        }
+
+        public static bool IsPatientExists(int personId)
+        {
+            bool exists = false;
+
+            using (SqlConnection connection = new SqlConnection(clsDataAccessSettings.ConnectionString))
+            {
+                using (SqlCommand command = new SqlCommand("[pat].[Check_Patient_Exists]", connection))
+                {
+                    command.CommandType = CommandType.StoredProcedure;
+                    command.Parameters.AddWithValue("@PersonID", personId);
+
+                    SqlParameter outputParam = new SqlParameter("@Exists", SqlDbType.Bit)
+                    {
+                        Direction = ParameterDirection.Output
+                    };
+                    command.Parameters.Add(outputParam);
+
+                   
+                        connection.Open();
+                        command.ExecuteNonQuery();
+
+                        if (outputParam.Value != DBNull.Value)
+                            exists = Convert.ToBoolean(outputParam.Value);
+                }
+            }
+
+            return exists;
         }
     }
 }

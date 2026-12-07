@@ -111,6 +111,7 @@ namespace BackendClinicProject.Controllers
         [HttpPost("AddNew", Name = "AddNewPatient")]
         [ProducesResponseType(StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public ActionResult<PatientDTO> AddPatient(PatientDTO newPatientDTO)
         {
@@ -119,6 +120,11 @@ namespace BackendClinicProject.Controllers
                 if (newPatientDTO == null || newPatientDTO.Status == 0)
                 {
                     return BadRequest("Patient data is null.");
+                }
+
+                if (clsPatient.IsExist(newPatientDTO.ID))
+                {
+                    return Conflict($"Patient with PersonID {newPatientDTO.ID} already exists.");
                 }
 
 

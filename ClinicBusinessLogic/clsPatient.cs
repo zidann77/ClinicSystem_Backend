@@ -88,6 +88,7 @@ namespace ClinicBusinessLogic
             return null;
         }
 
+
        
         private bool _Add()
         {
@@ -142,5 +143,14 @@ namespace ClinicBusinessLogic
         {
             return clsPatientDataAccess.GetAllPatientsView();
         }
+
+
+        // new API for prevent dublicated records
+
+        public static bool IsExist(int id)
+        {
+            return clsPatientDataAccess.IsPatientExists(id);
+        }
+
     }
 }
