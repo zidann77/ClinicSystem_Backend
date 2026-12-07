@@ -4,7 +4,9 @@ namespace ClinicDTO
 {
     public class PatientFullDTO
     {
-        
+        public int Id { get; set; }
+
+        public int PersonID { get; set; }
         public string FirstName { get; set; } = string.Empty;
 
         public string SecondName { get; set; } = string.Empty;
