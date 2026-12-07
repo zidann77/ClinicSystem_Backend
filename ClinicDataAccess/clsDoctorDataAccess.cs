@@ -155,5 +155,33 @@ namespace ClinicDataAccess
 
             return List;
         }
+
+        public static bool IsDoctorExists(int personId)
+        {
+            bool exists = false;
+
+            using (SqlConnection connection = new SqlConnection(clsDataAccessSettings.ConnectionString))
+            {
+                using (SqlCommand command = new SqlCommand("[doc].[Check_Doctor_Exists]", connection))
+                {
+                    command.CommandType = CommandType.StoredProcedure;
+                    command.Parameters.AddWithValue("@PersonID", personId);
+
+                    SqlParameter outputParam = new SqlParameter("@Exists", SqlDbType.Bit)
+                    {
+                        Direction = ParameterDirection.Output
+                    };
+                        command.Parameters.Add(outputParam);
+                        connection.Open();
+                        command.ExecuteNonQuery();
+
+                        if (outputParam.Value != DBNull.Value)
+                            exists = Convert.ToBoolean(outputParam.Value);
+                  
+                }
+            }
+
+            return exists;
+        }
     }
 }

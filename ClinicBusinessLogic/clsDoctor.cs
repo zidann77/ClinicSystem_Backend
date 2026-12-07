@@ -141,5 +141,12 @@ namespace ClinicBusinessLogic
             return clsDoctorDataAccess.GetAllDoctors();
         }
 
+        // for check
+
+        public static bool IsDoctorExists(int id)
+        {
+            return clsDoctorDataAccess.IsDoctorExists(id);
+        }
+
     }
 }

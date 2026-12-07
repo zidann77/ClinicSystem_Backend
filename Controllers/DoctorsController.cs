@@ -125,6 +125,7 @@ namespace BackendClinicProject.Controllers
         [HttpPost ("AddNew", Name = "AddDoctor")]
         [ProducesResponseType(StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public ActionResult<DoctorDTO> AddDoctor(DoctorDTO newDoctorDTO)
         {
@@ -132,6 +133,11 @@ namespace BackendClinicProject.Controllers
             {
                 return BadRequest("Invalid doctor data.");
             }
+            if(clsDoctor.IsDoctorExists(newDoctorDTO.PersonID))
+            {
+                return Conflict($"Doctor with PersonID {newDoctorDTO.PersonID} already exists.");
+            }
+
             try
             {
                 clsDoctor doctor = new clsDoctor
