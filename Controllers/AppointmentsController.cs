@@ -105,7 +105,7 @@ namespace BackendClinicProject.Controllers
         [ProducesResponseType(StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public ActionResult AddAppointment([FromBody] AppointmentDTO appointmentDTO)
+        public ActionResult AddAppointment( AppointmentDTO appointmentDTO)
         {
             if (appointmentDTO == null)
                 return BadRequest("Appointment data is required.");

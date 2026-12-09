@@ -122,9 +122,9 @@ namespace BackendClinicProject.Controllers
                     return BadRequest("Patient data is null.");
                 }
 
-                if (clsPatient.IsExist(newPatientDTO.ID))
+                if (clsPatient.IsExist(newPatientDTO.PersonID))
                 {
-                    return Conflict($"Patient with PersonID {newPatientDTO.ID} already exists.");
+                    return Conflict($"Patient with PersonID {newPatientDTO.PersonID} already exists.");
                 }
 
 
