@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.OpenApi.Models;
@@ -82,14 +82,25 @@ namespace BackendClinicProject
             // CORS
             // ==============================
 
+            //builder.Services.AddCors(options =>
+            //{
+            //    options.AddPolicy("ClinicApiCorsPolicy", policy =>
+            //    {
+            //        policy
+            //            .WithOrigins(
+            //                "https://localhost:7037",
+            //                "http://localhost:5130")
+            //            .AllowAnyHeader()
+            //            .AllowAnyMethod();
+            //    });
+            //});
+
             builder.Services.AddCors(options =>
             {
                 options.AddPolicy("ClinicApiCorsPolicy", policy =>
                 {
                     policy
-                        .WithOrigins(
-                            "https://localhost:7037",
-                            "http://localhost:5130")
+                        .AllowAnyOrigin() // 👈 هذا السطر يسمح للمتصفح بالاتصال
                         .AllowAnyHeader()
                         .AllowAnyMethod();
                 });

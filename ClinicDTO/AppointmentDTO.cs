@@ -20,8 +20,11 @@ namespace ClinicDTO
 
         public int DoctorID { get; set; }
 
-        public int? MedicalRecordID { get; set; }
-        public int? InvoiceID { get; set; }
+        //public int? MedicalRecordID { get; set; }
+        //public int? InvoiceID { get; set; }
+
+        public Nullable<int> MedicalRecordID { get; set; }
+        public Nullable<int> InvoiceID { get; set; }
 
     }
 }

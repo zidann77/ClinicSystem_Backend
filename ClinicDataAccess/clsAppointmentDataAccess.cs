@@ -30,6 +30,11 @@ namespace ClinicDataAccess
                     (object?)dto.Notes ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@DoctorID", dto.DoctorID);
 
+                //if(dto.MedicalRecordID ==0)
+                //    dto.MedicalRecordID = null;
+                //if(dto.InvoiceID == 0)
+                //    dto.InvoiceID = null;
+
                 cmd.Parameters.AddWithValue("@MedicalRecordID",
                     (object?)dto.MedicalRecordID ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@InvoiceID",
@@ -156,6 +161,13 @@ namespace ClinicDataAccess
                 cmd.Parameters.AddWithValue("@Notes",
                     (object?)dto.Notes ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@DoctorID", dto.DoctorID);
+
+
+                //if (dto.MedicalRecordID == 0)
+                //    dto.MedicalRecordID = null;
+                //if (dto.InvoiceID == 0)
+                //    dto.InvoiceID = null;
+
                 cmd.Parameters.AddWithValue("@MedicalRecordID",
                     (object?)dto.MedicalRecordID ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@InvoiceID",

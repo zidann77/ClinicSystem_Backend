@@ -158,7 +158,7 @@ namespace BackendClinicProject.Controllers
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public ActionResult UpdateAppointment(
             int id,
-            [FromBody] AppointmentDTO appointmentDTO)
+            AppointmentDTO appointmentDTO)
         {
             if (id <= 0 || appointmentDTO == null || id <=0)
                 return BadRequest("Invalid ID or appointment data.");
