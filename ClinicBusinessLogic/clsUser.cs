@@ -181,6 +181,18 @@ namespace ClinicBusinessLogic
         public static bool IsUserNameExists(string username) // prevent duplicate username when adding new user
             => clsUserDataAccess.IsUserNameExists(username);
 
+        /// <summary>
+        /// Changes a user's password. The plain password is hashed here so callers
+        /// never need to know which hashing algorithm is in use.
+        /// </summary>
+        public static bool UpdatePassword(int userID, string newPassword)
+        {
+            if (userID <= 0 || string.IsNullOrWhiteSpace(newPassword))
+                return false;
+
+            return clsUserDataAccess.UpdateUserPassword(userID, clsPasswordHasher.HashPassword(newPassword));
+        }
+
         public UserDTO ToUserDTO()
         {
             return new UserDTO

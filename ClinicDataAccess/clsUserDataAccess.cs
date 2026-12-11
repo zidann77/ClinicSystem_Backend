@@ -200,6 +200,26 @@ namespace ClinicDataAccess
             return cmd.ExecuteNonQuery() > 0;
         }
 
+        /// <summary>
+        /// Updates only the stored password hash. Used by the password-reset flow,
+        /// which cannot go through UpdateUserBasicInfo (that procedure never touches Password).
+        /// </summary>
+        public static bool UpdateUserPassword(int userID, string passwordHash)
+        {
+            if (userID <= 0 || string.IsNullOrWhiteSpace(passwordHash))
+                return false;
+
+            using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
+            using SqlCommand cmd = new SqlCommand(
+                "UPDATE dbo.Users SET Password = @Password WHERE ID = @ID", con);
+
+            cmd.Parameters.AddWithValue("@Password", passwordHash);
+            cmd.Parameters.AddWithValue("@ID", userID);
+
+            con.Open();
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
       public static bool IsUserNameExists(string username)
         {
             using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
