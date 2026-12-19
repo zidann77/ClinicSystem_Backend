@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using BackendClinicProject.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.OpenApi.Models;
@@ -16,6 +17,13 @@ namespace BackendClinicProject
             builder.Services.AddControllers();
 
             builder.Services.AddEndpointsApiExplorer();
+
+            // ==============================
+            // Email (SMTP) configuration
+            // ==============================
+
+            builder.Services.AddScoped<EmailSettingsService>();
+            builder.Services.AddScoped<EmailService>();
 
             //  builder.Services.AddSwaggerGen();
             builder.Services.AddSwaggerGen(options =>

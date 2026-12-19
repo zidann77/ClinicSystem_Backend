@@ -1,6 +1,7 @@
 ﻿using BackendClinicProject.GlobalClasses;
 using ClinicBusinessLogic;
 using ClinicDTO;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
@@ -229,6 +230,64 @@ namespace BackendClinicProject.Controllers
             catch (Exception ex)
             {
                 clsLogger.LogException(ex, "Error occurred while resetting a password.");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    "An error occurred while processing the request.");
+            }
+        }
+
+        /// <summary>
+        /// Changes the password of the signed-in user. Requires a valid JWT and the
+        /// current password, so it is safe to expose to every authenticated role.
+        /// </summary>
+        [Authorize]
+        [HttpPost("change-password")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public IActionResult ChangePassword([FromBody] ChangePasswordRequestDTO request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.CurrentPassword) ||
+                string.IsNullOrWhiteSpace(request.NewPassword))
+            {
+                return BadRequest("Current and new password are required.");
+            }
+
+            if (request.NewPassword.Length < 8)
+                return BadRequest("The new password must be at least 8 characters long.");
+
+            if (request.NewPassword == request.CurrentPassword)
+                return BadRequest("The new password must be different from the current one.");
+
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int userID))
+                return Unauthorized("Invalid session.");
+
+            try
+            {
+                var user = clsUser.Find(userID);
+
+                if (user == null)
+                    return Unauthorized("Invalid session.");
+
+                if (!user.Active)
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        "This account is deactivated. Please contact your administrator.");
+
+                if (!clsPasswordHasher.VerifyPassword(request.CurrentPassword, user.Password))
+                    return BadRequest("Your current password is incorrect.");
+
+                if (!clsUser.UpdatePassword(userID, request.NewPassword))
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError,
+                        "Could not update the password. Please try again.");
+                }
+
+                return Ok(new { message = "Password updated successfully." });
+            }
+            catch (Exception ex)
+            {
+                clsLogger.LogException(ex, "Error occurred while changing a password.");
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     "An error occurred while processing the request.");
             }
