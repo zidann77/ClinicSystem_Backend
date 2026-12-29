@@ -5,34 +5,28 @@ using System.Data;
 namespace ClinicDataAccess
 {
     /// <summary>
-    /// Stores the clinic's SMTP settings in a single-row table. The table is
-    /// created on first use so the feature works on an existing database
-    /// without a separate migration step.
+    /// Stores the clinic's SMTP settings in the single-row dbo.EmailSettings
+    /// table (always ID = 1). Every database call uses a stored procedure
+    /// created by DataBase/EmailSettings.sql:
+    ///   dbo.Ensure_EmailSettingsTable, dbo.Get_EmailSettings, dbo.Save_EmailSettings
     /// </summary>
     public static class clsEmailSettingsDataAccess
     {
+        // The settings table holds exactly one row, so it always uses this ID.
         private const int RowID = 1;
 
-        private const string CreateTableSql = @"
-IF OBJECT_ID(N'dbo.EmailSettings', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.EmailSettings
-    (
-        ID                INT            NOT NULL CONSTRAINT PK_EmailSettings PRIMARY KEY,
-        Host              NVARCHAR(255)  NOT NULL CONSTRAINT DF_EmailSettings_Host DEFAULT (''),
-        Port              INT            NOT NULL CONSTRAINT DF_EmailSettings_Port DEFAULT (587),
-        EnableSsl         BIT            NOT NULL CONSTRAINT DF_EmailSettings_EnableSsl DEFAULT (1),
-        UserName          NVARCHAR(255)  NOT NULL CONSTRAINT DF_EmailSettings_UserName DEFAULT (''),
-        PasswordEncrypted NVARCHAR(MAX)  NOT NULL CONSTRAINT DF_EmailSettings_Password DEFAULT (''),
-        FromEmail         NVARCHAR(255)  NOT NULL CONSTRAINT DF_EmailSettings_FromEmail DEFAULT (''),
-        FromName          NVARCHAR(150)  NOT NULL CONSTRAINT DF_EmailSettings_FromName DEFAULT (''),
-        UpdatedAt         DATETIME2      NOT NULL CONSTRAINT DF_EmailSettings_UpdatedAt DEFAULT (SYSUTCDATETIME())
-    );
-END";
-
+        /// <summary>
+        /// Creates the dbo.EmailSettings table when it is missing.
+        /// We keep this "create on first use" step (now inside the
+        /// dbo.Ensure_EmailSettingsTable stored procedure) so the feature
+        /// keeps working on an existing database even if the administrator
+        /// forgets to run DataBase/EmailSettings.sql first. The SQL script
+        /// is still the main way to create the table for a new deployment.
+        /// </summary>
         private static void EnsureTable(SqlConnection connection)
         {
-            using SqlCommand cmd = new SqlCommand(CreateTableSql, connection);
+            using SqlCommand cmd = new SqlCommand("dbo.Ensure_EmailSettingsTable", connection);
+            cmd.CommandType = CommandType.StoredProcedure;
             cmd.ExecuteNonQuery();
         }
 
@@ -42,11 +36,8 @@ END";
             con.Open();
             EnsureTable(con);
 
-            using SqlCommand cmd = new SqlCommand(@"
-SELECT Host, Port, EnableSsl, UserName, PasswordEncrypted, FromEmail, FromName
-FROM dbo.EmailSettings
-WHERE ID = @ID", con);
-
+            using SqlCommand cmd = new SqlCommand("dbo.Get_EmailSettings", con);
+            cmd.CommandType = CommandType.StoredProcedure;
             cmd.Parameters.Add("@ID", SqlDbType.Int).Value = RowID;
 
             using SqlDataReader reader = cmd.ExecuteReader();
@@ -70,25 +61,8 @@ WHERE ID = @ID", con);
             con.Open();
             EnsureTable(con);
 
-            using SqlCommand cmd = new SqlCommand(@"
-IF EXISTS (SELECT 1 FROM dbo.EmailSettings WHERE ID = @ID)
-BEGIN
-    UPDATE dbo.EmailSettings
-    SET Host = @Host,
-        Port = @Port,
-        EnableSsl = @EnableSsl,
-        UserName = @UserName,
-        PasswordEncrypted = @PasswordEncrypted,
-        FromEmail = @FromEmail,
-        FromName = @FromName,
-        UpdatedAt = SYSUTCDATETIME()
-    WHERE ID = @ID;
-END
-ELSE
-BEGIN
-    INSERT INTO dbo.EmailSettings (ID, Host, Port, EnableSsl, UserName, PasswordEncrypted, FromEmail, FromName)
-    VALUES (@ID, @Host, @Port, @EnableSsl, @UserName, @PasswordEncrypted, @FromEmail, @FromName);
-END", con);
+            using SqlCommand cmd = new SqlCommand("dbo.Save_EmailSettings", con);
+            cmd.CommandType = CommandType.StoredProcedure;
 
             cmd.Parameters.Add("@ID", SqlDbType.Int).Value = RowID;
             cmd.Parameters.Add("@Host", SqlDbType.NVarChar, 255).Value = dto.Host ?? string.Empty;
@@ -99,6 +73,8 @@ END", con);
             cmd.Parameters.Add("@FromEmail", SqlDbType.NVarChar, 255).Value = dto.FromEmail ?? string.Empty;
             cmd.Parameters.Add("@FromName", SqlDbType.NVarChar, 150).Value = dto.FromName ?? string.Empty;
 
+            // dbo.Save_EmailSettings does not use SET NOCOUNT ON, so the
+            // affected row count (1) comes back here and means "saved".
             return cmd.ExecuteNonQuery() > 0;
         }
     }

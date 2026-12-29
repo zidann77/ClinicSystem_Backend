@@ -16,7 +16,8 @@
       "launchUrl": "swagger",
       "applicationUrl": "http://localhost:5130",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "JWT__SECRET_KEY": "jDVIenj45jljZl7tVcN/nzai6r7VEeolOxl+th4tFTZ09Osn3cSH8YYwMFQxXHri"
       }
     },
     "https": {
@@ -26,7 +27,8 @@
       "launchUrl": "swagger",
       "applicationUrl": "https://localhost:7037;http://localhost:5130",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "JWT__SECRET_KEY": "jDVIenj45jljZl7tVcN/nzai6r7VEeolOxl+th4tFT09Osn3cSH8YYwMFQxXHri"
       }
     },
     "IIS Express": {
@@ -34,7 +36,8 @@
       "launchBrowser": true,
       "launchUrl": "swagger",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "JWT__SECRET_KEY": "jDVIenj45jljZl7tVcN/nzai6r7VEeolOxl+th4tFTZ09Osn3cSH8YYwMFQxXHri"
       }
     }
   }

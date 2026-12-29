@@ -4,10 +4,9 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.RateLimiting;
 using SecurityLayer;
 using System.Collections.Concurrent;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -30,95 +29,95 @@ namespace BackendClinicProject.Controllers
         }
 
         // DEMO storage: codes live in memory and are lost on restart.
-        // A production implementation should store a hashed code with an expiry
-        // in the database (or a cache) and support only one active code per user.
         private static readonly ConcurrentDictionary<string, ResetCodeEntry> _resetCodes =
             new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Client IP used in the SecurityLogs audit trail.</summary>
+        private string ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        // ============================================================
+        // LOGIN
+        // Rate limit: 5 requests per minute per IP ("LoginPolicy").
+        // ============================================================
         [HttpPost("login")]
+        [EnableRateLimiting("LoginPolicy")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public IActionResult Login([FromBody] LoginRequestDTO request)
         {
+            string ip = ClientIp;
+            string attemptedUsername = request?.Username?.Trim() ?? string.Empty;
+            string attemptedPassword = request?.Password ?? string.Empty;
+
             try
             {
-                // Step 1: Find the user by Username
-                var user = clsUser.Login(request.Username);
-
-                // If no user is found, return 401 Unauthorized
+                // 1. Find the user by Username
+                var user = clsUser.Login(attemptedUsername);
                 if (user == null)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventLoginFail, null, attemptedUsername, ip, "Unknown username");
                     return Unauthorized("Invalid credentials");
+                }
 
-                // Step 2: Verify the password using your custom clsPasswordHasher
-                bool isValidPassword = clsPasswordHasher.VerifyPassword(request.Password, user.Password);
-
+                // 2. Verify the password
+                bool isValidPassword = clsPasswordHasher.VerifyPassword(attemptedPassword, user.Password);
                 if (!isValidPassword)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventLoginFail, user.UserID, user.UserName, ip, "Wrong password");
                     return Unauthorized("Invalid credentials");
+                }
 
-                // Step 3: Fetch the user's role
-                //var role = clsRole.Find(user.RoleID ?? 0);
-                //string roleName = role != null ? role.RoleName : "User";
+                // 3. Reject deactivated accounts (checked after the password so the
+                //    endpoint cannot be used to discover which accounts exist).
+                if (!user.Active)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventAccountDeactivated, user.UserID, user.UserName, ip,
+                        "Login attempt on inactive account");
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        "This account is deactivated. Please contact your administrator.");
+                }
 
+                // 4. Generate JWT via helper (reads Jwt settings from configuration)
+                string jwt = clsJWT.Gen(user);
 
-                // Step 4: Create claims
-                //var claims = new[]
-                //{
-                //    new Claim(ClaimTypes.NameIdentifier, user.UserID.ToString()),
-                //    new Claim(ClaimTypes.Name, user.UserName),
-                //    new Claim(ClaimTypes.Role, user.RoleName)
-                //};
-                var claims = new[]
-{
-    new Claim(ClaimTypes.NameIdentifier, user.UserID.ToString()),
-    new Claim(ClaimTypes.Name, user.UserName),
-    new Claim(ClaimTypes.Role, user.RoleName),
-    new Claim("PersonID", user.PersonINFO.PersonID.ToString())
-                };
-                // Step 5: Create key
-                var key = new SymmetricSecurityKey(
-                    Encoding.UTF8.GetBytes("THIS_IS_A_VERY_SECRET_KEY_123456789_MUST_BE_LONG"));
+                // 5. Generate Refresh Token
+                var refresh = clsRefreshToken.Create(user.UserID);
+                if (refresh == null)
+                    return StatusCode(500, "Could not create refresh token.");
 
-                // Step 6: Define signing credentials
-                var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+                clsSecurityLog.Log(clsSecurityLog.EventLoginSuccess, user.UserID, user.UserName, ip,
+                    $"Role: {user.RoleName}");
 
-                // Step 7: Create JWT token
-                var token = new JwtSecurityToken(
-                    issuer: "ClinicApi",
-                    audience: "ClinicApiUsers",
-                    claims: claims,
-                    expires: DateTime.Now.AddMinutes(30),
-                    signingCredentials: creds
-                );
-
-                // Step 8: Return the serialized JWT token
+                // 6. Return both
                 return Ok(new
                 {
-                    token = new JwtSecurityTokenHandler().WriteToken(token)
+                    token = jwt,
+                    refreshToken = refresh.Token,
+                    expiresIn = clsJWT.ExpiryMinutesValue * 60
                 });
             }
             catch (Exception ex)
             {
                 clsLogger.LogException(ex, "Error occurred during login process.");
-                return StatusCode(StatusCodes.Status500InternalServerError, $"An error occurred: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    "An error occurred while processing the request.");
             }
         }
 
-        /// <summary>
-        /// Step 1 of the reset flow: verifies that an active account exists for the
-        /// email and issues a 6-digit, 10-minute verification code.
-        /// </summary>
-        /// <remarks>
-        /// DEMO MODE: the code is returned in the response so the frontend can show
-        /// it on screen. In production, remove it from the response and deliver it
-        /// by email/SMS, and return the same generic message for unknown emails so
-        /// the endpoint cannot be used to enumerate accounts.
-        /// </remarks>
+        // ============================================================
+        // FORGOT PASSWORD (Step 1 of reset flow)
+        // Rate limit: 3 requests per minute per IP ("ForgotPasswordPolicy").
+        // ============================================================
         [HttpPost("forgot-password")]
+        [EnableRateLimiting("ForgotPasswordPolicy")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public IActionResult ForgotPassword([FromBody] ForgotPasswordRequestDTO request)
         {
@@ -152,7 +151,7 @@ namespace BackendClinicProject.Controllers
                 return Ok(new
                 {
                     email,
-                    code, // DEMO ONLY — see remarks above.
+                    code, // DEMO ONLY
                     expiresInMinutes = ResetCodeLifetimeMinutes,
                     demo = true
                 });
@@ -165,10 +164,12 @@ namespace BackendClinicProject.Controllers
             }
         }
 
-        /// <summary>
-        /// Step 2 of the reset flow: validates the code and replaces the password.
-        /// </summary>
+        // ============================================================
+        // RESET PASSWORD (Step 2 of reset flow)
+        // Rate limit: 5 requests per minute per IP ("ResetPasswordPolicy").
+        // ============================================================
         [HttpPost("reset-password")]
+        [EnableRateLimiting("ResetPasswordPolicy")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -212,7 +213,6 @@ namespace BackendClinicProject.Controllers
                     Encoding.UTF8.GetBytes(entry.Code),
                     Encoding.UTF8.GetBytes(request.Code)))
             {
-                // 400 (not 401) so the frontend doesn't treat this as a lost session.
                 return BadRequest("Incorrect verification code.");
             }
 
@@ -223,6 +223,9 @@ namespace BackendClinicProject.Controllers
                     return StatusCode(StatusCodes.Status500InternalServerError,
                         "Could not update the password. Please try again.");
                 }
+
+                clsSecurityLog.Log(clsSecurityLog.EventPasswordReset, entry.UserID, email, ClientIp,
+                    "Password reset with verification code");
 
                 _resetCodes.TryRemove(email, out _);
                 return Ok(new { message = "Password updated successfully." });
@@ -235,10 +238,9 @@ namespace BackendClinicProject.Controllers
             }
         }
 
-        /// <summary>
-        /// Changes the password of the signed-in user. Requires a valid JWT and the
-        /// current password, so it is safe to expose to every authenticated role.
-        /// </summary>
+        // ============================================================
+        // CHANGE PASSWORD (for signed-in user)
+        // ============================================================
         [Authorize]
         [HttpPost("change-password")]
         [ProducesResponseType(StatusCodes.Status200OK)]
@@ -283,11 +285,89 @@ namespace BackendClinicProject.Controllers
                         "Could not update the password. Please try again.");
                 }
 
+                clsSecurityLog.Log(clsSecurityLog.EventPasswordChange, userID, user.UserName, ClientIp,
+                    "Password changed by signed-in user");
+
                 return Ok(new { message = "Password updated successfully." });
             }
             catch (Exception ex)
             {
                 clsLogger.LogException(ex, "Error occurred while changing a password.");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    "An error occurred while processing the request.");
+            }
+        }
+
+        // ============================================================
+        // REFRESH TOKEN
+        // Rate limit: 10 requests per minute per IP ("RefreshPolicy").
+        // ============================================================
+        [HttpPost("refresh")]
+        [EnableRateLimiting("RefreshPolicy")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        public IActionResult Refresh([FromBody] RefreshRequestDTO request)
+        {
+            string ip = ClientIp;
+
+            try
+            {
+                if (request == null || string.IsNullOrWhiteSpace(request.RefreshToken))
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventRefreshFail, null, null, ip, "Refresh token is missing");
+                    return Unauthorized("Refresh token is required.");
+                }
+
+                var stored = clsRefreshToken.Find(request.RefreshToken);
+                if (stored == null)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventRefreshFail, null, null, ip, "Refresh token not found");
+                    return Unauthorized("Invalid or expired refresh token.");
+                }
+
+                if (!stored.IsValid())
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventRefreshFail, stored.UserID, null, ip,
+                        "Refresh token expired or revoked");
+                    return Unauthorized("Invalid or expired refresh token.");
+                }
+
+                var user = clsUser.Find(stored.UserID);
+                if (user == null)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventRefreshFail, stored.UserID, null, ip, "User not found");
+                    return Unauthorized("User not found or inactive.");
+                }
+
+                if (!user.Active)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventRefreshFail, user.UserID, user.UserName, ip, "User is inactive");
+                    return Unauthorized("User not found or inactive.");
+                }
+
+                // Revoke the old refresh token (rotation)
+                stored.Revoke();
+
+                // Issue a new JWT + Refresh Token
+                string newJwt = clsJWT.Gen(user);
+                var newRefresh = clsRefreshToken.Create(user.UserID);
+                if (newRefresh == null)
+                    return StatusCode(500, "Could not create refresh token.");
+
+                clsSecurityLog.Log(clsSecurityLog.EventRefreshSuccess, user.UserID, user.UserName, ip,
+                    "Access token refreshed");
+
+                return Ok(new
+                {
+                    token = newJwt,
+                    refreshToken = newRefresh.Token,
+                    expiresIn = clsJWT.ExpiryMinutesValue * 60
+                });
+            }
+            catch (Exception ex)
+            {
+                clsLogger.LogException(ex, "Error occurred while refreshing a token.");
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     "An error occurred while processing the request.");
             }

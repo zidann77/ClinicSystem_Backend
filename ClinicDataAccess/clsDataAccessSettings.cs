@@ -1,13 +1,17 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
-namespace ClinicDataAccess
+﻿namespace ClinicDataAccess
 {
-    internal class clsDataAccessSettings
+    /// <summary>
+    /// Shared settings for every data-access class.
+    /// Program.cs fills ConnectionString at startup from configuration
+    /// (ConnectionStrings:DefaultConnection / ConnectionStrings__DefaultConnection),
+    /// so the SQL connection string is never hardcoded in source code.
+    /// </summary>
+    public class clsDataAccessSettings
     {
-        public const string ConnectionString = "server=.;database=DBClinic;user id=sa;password=123456;TrustServerCertificate=True;";
+        /// <summary>
+        /// SQL Server connection string used by all clsXxxDataAccess classes.
+        /// Set once in Program.cs before the application starts handling requests.
+        /// </summary>
+        public static string ConnectionString { get; set; } = string.Empty;
     }
 }
