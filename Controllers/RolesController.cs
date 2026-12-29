@@ -4,6 +4,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -83,8 +84,9 @@ namespace BackendClinicProject.Controllers
 
                 if (!isAdded)
                     return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while adding the role.");
-                else
-                    return CreatedAtAction("GetRoleByID", new { id = role.RoleID }, role.DTO);
+
+                LogAudit("Role", "Created", role.RoleID);
+                return CreatedAtAction("GetRoleByID", new { id = role.RoleID }, role.DTO);
             }
             catch (Exception ex)
             {
@@ -117,8 +119,9 @@ namespace BackendClinicProject.Controllers
 
                 if (!isUpdated)
                     return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while updating the role.");
-                else
-                    return Ok(existingRole.DTO);
+
+                LogAudit("Role", "Updated", id);
+                return Ok(existingRole.DTO);
             }
             catch (Exception ex)
             {
@@ -144,14 +147,28 @@ namespace BackendClinicProject.Controllers
 
                 if (!isDeleted)
                     return NotFound($"Role with ID {id} not found or could not be deleted.");
-                else
-                    return Ok($"Role with ID {id} has been deleted successfully.");
+
+                LogAudit("Role", "Deleted", id);
+                return Ok($"Role with ID {id} has been deleted successfully.");
             }
             catch (Exception ex)
             {
                 clsLogger.LogException(ex, $"Error occurred while deleting role with ID {id}.");
                 return StatusCode(StatusCodes.Status500InternalServerError, $"An error occurred: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
     }
 }

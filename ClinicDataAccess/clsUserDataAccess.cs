@@ -278,5 +278,100 @@ namespace ClinicDataAccess
                 }
             }
         }
+
+        // ============================================================
+        // ACCOUNT LOCKOUT (Gap 2)
+        // Stored procedures live in DataBase/AccountLockout.sql:
+        //   usr.Get_AccountLockout, usr.Increment_FailedLogin,
+        //   usr.Reset_FailedLogins, usr.Lock_Account
+        // ============================================================
+
+        /// <summary>
+        /// Reads the current lockout state of one account.
+        /// </summary>
+        public static (int FailedLoginCount, DateTime? LockedUntil) GetAccountLockout(int userID)
+        {
+            using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
+            using SqlCommand cmd = new SqlCommand("usr.Get_AccountLockout", con);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.AddWithValue("@ID", userID);
+
+            con.Open();
+            using SqlDataReader reader = cmd.ExecuteReader();
+
+            if (reader.Read())
+            {
+                int failedCount = Convert.ToInt32(reader["FailedLoginCount"]);
+                DateTime? lockedUntil = reader["LockedUntil"] == DBNull.Value
+                    ? null
+                    : DateTime.SpecifyKind(Convert.ToDateTime(reader["LockedUntil"]), DateTimeKind.Utc);
+
+                return (failedCount, lockedUntil);
+            }
+
+            return (0, null);
+        }
+
+        /// <summary>
+        /// Adds one wrong password to the counter. When the counter reaches
+        /// <paramref name="maxFailedAttempts"/>, the procedure sets
+        /// LockedUntil = now + <paramref name="lockoutMinutes"/>.
+        /// Returns the counter and lock value after the change.
+        /// </summary>
+        public static (int FailedLoginCount, DateTime? LockedUntil) IncrementFailedLogin(
+            int userID, int maxFailedAttempts, int lockoutMinutes)
+        {
+            using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
+            using SqlCommand cmd = new SqlCommand("usr.Increment_FailedLogin", con);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.AddWithValue("@ID", userID);
+            cmd.Parameters.AddWithValue("@MaxFailedAttempts", maxFailedAttempts);
+            cmd.Parameters.AddWithValue("@LockoutMinutes", lockoutMinutes);
+
+            con.Open();
+            using SqlDataReader reader = cmd.ExecuteReader();
+
+            if (reader.Read())
+            {
+                int failedCount = Convert.ToInt32(reader["FailedLoginCount"]);
+                DateTime? lockedUntil = reader["LockedUntil"] == DBNull.Value
+                    ? null
+                    : DateTime.SpecifyKind(Convert.ToDateTime(reader["LockedUntil"]), DateTimeKind.Utc);
+
+                return (failedCount, lockedUntil);
+            }
+
+            return (0, null);
+        }
+
+        /// <summary>
+        /// Clears the failed-login counter and LockedUntil (called after a
+        /// successful login).
+        /// </summary>
+        public static bool ResetFailedLogin(int userID)
+        {
+            using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
+            using SqlCommand cmd = new SqlCommand("usr.Reset_FailedLogins", con);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.AddWithValue("@ID", userID);
+
+            con.Open();
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
+        /// <summary>
+        /// Locks the account for <paramref name="lockoutMinutes"/> minutes.
+        /// </summary>
+        public static bool LockAccount(int userID, int lockoutMinutes)
+        {
+            using SqlConnection con = new SqlConnection(clsDataAccessSettings.ConnectionString);
+            using SqlCommand cmd = new SqlCommand("usr.Lock_Account", con);
+            cmd.CommandType = CommandType.StoredProcedure;
+            cmd.Parameters.AddWithValue("@ID", userID);
+            cmd.Parameters.AddWithValue("@LockoutMinutes", lockoutMinutes);
+
+            con.Open();
+            return cmd.ExecuteNonQuery() > 0;
+        }
     }
 }

@@ -83,6 +83,35 @@ namespace ClinicBusinessLogic
             return (dto != null) ? new clsUser(dto) : null;
         }
 
+        // ============================================================
+        // ACCOUNT LOCKOUT (Gap 2)
+        // 5 wrong passwords in a row lock the account for 15 minutes.
+        // The state is stored in dbo.Users (FailedLoginCount, LockedUntil),
+        // so it survives restarts and works across multiple servers.
+        // ============================================================
+        public const int MaxFailedAttempts = 5;
+        public const int LockoutMinutes = 15;
+
+        /// <summary>Current lockout state of an account.</summary>
+        public static (int FailedLoginCount, DateTime? LockedUntil) GetAccountLockout(int userID)
+            => clsUserDataAccess.GetAccountLockout(userID);
+
+        /// <summary>
+        /// Records one wrong password for the account and returns the new
+        /// counter / lock state (the account is locked once the counter hits
+        /// <see cref="MaxFailedAttempts"/>).
+        /// </summary>
+        public static (int FailedLoginCount, DateTime? LockedUntil) IncrementFailedLogin(int userID)
+            => clsUserDataAccess.IncrementFailedLogin(userID, MaxFailedAttempts, LockoutMinutes);
+
+        /// <summary>Clears the failed-login counter and LockedUntil.</summary>
+        public static bool ResetFailedLogin(int userID)
+            => clsUserDataAccess.ResetFailedLogin(userID);
+
+        /// <summary>Locks the account for the given number of minutes (default 15).</summary>
+        public static bool LockAccount(int userID, int lockoutMinutes = LockoutMinutes)
+            => clsUserDataAccess.LockAccount(userID, lockoutMinutes);
+
         private bool _AddNewUser()
         {
             var dto = new UserDTO
@@ -105,6 +134,10 @@ namespace ClinicBusinessLogic
             var dto = new UserDTO
             {
                 ID = this.UserID,
+                // usr.Update_User also writes PersonID; without this value the
+                // procedure tried to set PersonID = 0 and broke the FK_Users_People
+                // constraint (pre-existing bug that made PUT /api/Users/{id} fail).
+                PersonID = this.PersonINFO.PersonID,
                 UserName = this.UserName,
                 Active = this.Active,
                 LastSeen = this.LastSeen,
@@ -116,12 +149,16 @@ namespace ClinicBusinessLogic
 
         public bool Save()
         {
+            // W2: A User must reference a Person that already exists in
+            // dbo.People (the frontend selects an existing PersonID). Reject an
+            // invalid PersonID and NEVER insert a second copy of the Person.
+            if (PersonINFO == null || PersonINFO.PersonID <= 0)
+                return false;
+
             switch (Mode)
             {
                 case enMode.AddNew:
-                    PersonINFO.Mode = clsPerson.enMode.AddNew;
-                    if (!PersonINFO.Save())
-                        return false;
+                    // The selected Person already exists, so only add the User row.
                     if (_AddNewUser())
                     {
                         Mode = enMode.Update;
@@ -130,7 +167,8 @@ namespace ClinicBusinessLogic
                     return false;
 
                 case enMode.Update:
-                  
+                    // Keep the linked Person's details in sync without creating a copy.
+                    PersonINFO.Mode = clsPerson.enMode.Update;
                     if (!PersonINFO.Save())
                         return false;
                     return _UpdateUser();

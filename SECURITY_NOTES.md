@@ -171,13 +171,11 @@ correctly behind a proxy (`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`).
 **Audit logs (`dbo.SecurityLogs`)**
 
 The API writes an audit row (event type, user ID/username when known, IP
-address, timestamp, details) for these 8 events:
+address, timestamp, details) for these events:
 
-- `LoginSuccess`, `LoginFail`
-- `RefreshSuccess`, `RefreshFail`
-- `PasswordChange`, `PasswordReset`
-- `AccountDeactivated`
-- `RateLimitExceeded`
+- **Auth events:** `LoginSuccess`, `LoginFail`, `RefreshSuccess`, `RefreshFail`, `AccountLocked`, `AccountUnlocked`, `PasswordChange`, `PasswordReset`, `AccountDeactivated`, `RateLimitExceeded`
+- **CRUD events (24):** `PersonCreated`, `PersonUpdated`, `PersonDeleted`, `PatientCreated`, `PatientUpdated`, `PatientDeleted`, `DoctorCreated`, `DoctorUpdated`, `DoctorDeleted`, `AppointmentCreated`, `AppointmentUpdated`, `AppointmentDeleted`, `MedicalRecordCreated`, `MedicalRecordUpdated`, `MedicalRecordDeleted`, `InvoiceCreated`, `InvoiceUpdated`, `InvoiceDeleted`, `UserCreated`, `UserUpdated`, `UserDeleted`, `RoleCreated`, `RoleUpdated`, `RoleDeleted`
+- **Admin ops (3):** `EmailSettingsUpdated`, `EmailSettingsTested`, `NotificationSent`
 
 `DataBase/SecurityLogs.sql` creates the table and stored procedures
 (`Insert_SecurityLog`, `GetRecent_SecurityLogs`, `DeleteOld_SecurityLogs`).

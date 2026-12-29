@@ -4,6 +4,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -57,6 +58,9 @@ namespace BackendClinicProject.Controllers
             }
         }
 
+        // Role list left unchanged (no Patient role here, as before).
+        // Only a logged-in Doctor is limited to their own profile; all other
+        // allowed roles can read any doctor (no ownership filter needed).
         [Authorize (Roles ="Admin,User,Receptionist,Doctor")]
         [HttpGet("{id}", Name = "GetDoctorById")]
         [ProducesResponseType(StatusCodes.Status200OK)]
@@ -81,7 +85,8 @@ namespace BackendClinicProject.Controllers
                 {
                     if (User.IsInRole("Doctor") && int.Parse(User.FindFirst("PersonID")?.Value ?? "0") != doctor.PersonINFO.PersonID)
                     {
-                        return Forbid("You are not authorized to access this doctor's information.");
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this doctor's information.");
                     }
                 }
                     return Ok(doctor.DTO);
@@ -112,6 +117,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return NotFound($"No doctor found with ID {id}.");
                 }
+
+                LogAudit("Doctor", "Deleted", id);
                 return Ok($"Doctor with ID {id} has been deleted successfully.");
             }
             catch (Exception ex)
@@ -153,6 +160,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return StatusCode(StatusCodes.Status500InternalServerError, "Failed to save the doctor.");
                 }
+
+                LogAudit("Doctor", "Created", doctor.ID);
                 return CreatedAtAction("GetDoctorById", new { id = doctor.ID }, doctor.DTO);
             }
             catch (Exception ex)
@@ -184,7 +193,8 @@ namespace BackendClinicProject.Controllers
                 }
                 if (User.IsInRole("Doctor") && int.Parse(User.FindFirst("PersonID")?.Value ?? "0") != existingDoctor.PersonINFO.PersonID)
                 {
-                    return Forbid("You are not authorized to update this doctor's information.");
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        "You are not authorized to update this doctor's information.");
                 }
                 existingDoctor.PersonINFO = new clsPerson { PersonID = updatedDoctorDTO.PersonID };
                 existingDoctor.Specialization = updatedDoctorDTO.Specialization;
@@ -195,6 +205,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return StatusCode(StatusCodes.Status500InternalServerError, "Failed to update the doctor.");
                 }
+
+                LogAudit("Doctor", "Updated", id);
                 return Ok(existingDoctor.DTO);
             }
             catch (Exception ex)
@@ -202,6 +214,19 @@ namespace BackendClinicProject.Controllers
                 clsLogger.LogException(ex, $"Error occurred while updating doctor with ID {id}.");
                 return StatusCode(StatusCodes.Status500InternalServerError, $"An error occurred: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
     }
 }

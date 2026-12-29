@@ -5,6 +5,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net.Mail;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -138,6 +139,12 @@ namespace BackendClinicProject.Controllers
 
                 await _emailService.SendAsync(recipients, subject, message, cancellationToken);
 
+                // W7: audit the admin action - recipient count + subject only,
+                // never the message body or the recipients' email addresses.
+                LogAdminAction(
+                    "NotificationSent",
+                    $"Notification sent to {recipients.Count} recipient{(recipients.Count == 1 ? "" : "s")} with subject \"{subject}\"");
+
                 return Ok(new
                 {
                     sent = recipients.Count,
@@ -161,6 +168,24 @@ namespace BackendClinicProject.Controllers
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     "An unexpected error occurred while sending the email.");
             }
+        }
+
+        /// <summary>
+        /// W7: writes one SecurityLogs row for an admin action. The acting user
+        /// comes from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAdminAction(string eventType, string details)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.Log(
+                eventType: eventType,
+                userId: userId,
+                username: userName,
+                ipAddress: ipAddress,
+                details: details);
         }
     }
 }

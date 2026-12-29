@@ -20,6 +20,10 @@ namespace ClinicBusinessLogic
         public const string EventAccountDeactivated = "AccountDeactivated";
         public const string EventRateLimitExceeded = "RateLimitExceeded";
 
+        // Gap 2: account lockout (5 wrong passwords -> 15 minute lock)
+        public const string EventAccountLocked = "AccountLocked";
+        public const string EventAccountUnlocked = "AccountUnlocked";
+
         /// <summary>
         /// Writes one audit row. Any error is swallowed on purpose
         /// (auditing must never stop the main request from finishing).
@@ -43,6 +47,23 @@ namespace ClinicBusinessLogic
             {
                 // Intentionally ignored — see the class comment.
             }
+        }
+
+        /// <summary>
+        /// Gap 3: audit helper for successful create / update / delete actions.
+        /// EventType is built from the mapping entity + action, for example:
+        ///   "Patient" + "Created" = "PatientCreated"
+        ///   "Invoice" + "Deleted" = "InvoiceDeleted"
+        /// Used entities: Person, Patient, Doctor, Appointment, MedicalRecord,
+        /// Invoice, User, Role. Actions: Created, Updated, Deleted.
+        /// Details is short and human readable: "Patient #42 created".
+        /// </summary>
+        public static void LogEntityAction(string entity, string action, int entityId,
+            int? userId, string? username, string? ipAddress)
+        {
+            string eventType = $"{entity}{action}";
+            string details = $"{entity} #{entityId} {action.ToLowerInvariant()}";
+            Log(eventType, userId, username, ipAddress, details);
         }
 
         /// <summary>

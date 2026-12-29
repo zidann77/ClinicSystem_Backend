@@ -88,6 +88,25 @@ namespace ClinicBusinessLogic
             return null;
         }
 
+        /// <summary>
+        /// Returns the patient linked to a PersonID, or null when that person
+        /// is not registered as a patient. Used by ownership checks: the JWT
+        /// has a PersonID claim, while appointments/invoices store a PatientID.
+        /// </summary>
+        public static clsPatient? FindByPersonId(int personId)
+        {
+            if (personId <= 0)
+                return null;
+
+            PatientDTO? DTO = clsPatientDataAccess.GetPatientByPersonID(personId);
+
+            if (DTO != null)
+            {
+                return new clsPatient(DTO);
+            }
+            return null;
+        }
+
 
        
         private bool _Add()
@@ -103,13 +122,15 @@ namespace ClinicBusinessLogic
 
         public  bool Save()
         {
+            // W2: A Patient must reference a Person that already exists in
+            // dbo.People (the frontend selects an existing PersonID). Reject an
+            // invalid PersonID and NEVER insert a second copy of the Person.
+            if (PersonINFO == null || PersonINFO.PersonID <= 0)
+                return false;
+
             switch (Mode)
             {
                 case enMode.AddNew:
-                    PersonINFO.Mode = clsPerson.enMode.AddNew;
-                    if (!PersonINFO.Save())
-                    return false;
-                    
                     if (_Add())
                     {
                         Mode = enMode.Update;
@@ -118,6 +139,7 @@ namespace ClinicBusinessLogic
                     return false;
 
                 case enMode.Update:
+                    // On edit the Person already exists; update their details only.
                     PersonINFO.Mode = clsPerson.enMode.Update;
                     if (!PersonINFO.Save())
                         return false;

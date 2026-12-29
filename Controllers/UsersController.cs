@@ -143,6 +143,9 @@ namespace BackendClinicProject.Controllers
 
                 if (user.Save())
                 {
+                    // Gap 3: audit row only - never log the password or its hash.
+                    LogAudit("User", "Created", user.UserID);
+
                     UserDTO createdUserDTO = new UserDTO
                     {
                         ID = user.UserID,
@@ -209,6 +212,9 @@ namespace BackendClinicProject.Controllers
 
                 if (user.Save())
                 {
+                    // Gap 3: audit row only - never log the password or its hash.
+                    LogAudit("User", "Updated", id);
+
                     UserDTO resultDTO = new UserDTO
                     {
                         ID = user.UserID,
@@ -252,6 +258,7 @@ namespace BackendClinicProject.Controllers
 
                 if (clsUser.DeleteUser(id))
                 {
+                    LogAudit("User", "Deleted", id);
                     return NoContent();
                 }
 
@@ -262,6 +269,19 @@ namespace BackendClinicProject.Controllers
                 clsLogger.LogException(ex, $"Error occurred while deleting user with ID: {id}.");
                 return StatusCode(500, "An error occurred while executing delete due to a server error.");
             }
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
 
         //[HttpPost("Login")]

@@ -44,6 +44,7 @@ namespace BackendClinicProject.Controllers
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status423Locked)]
         [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public IActionResult Login([FromBody] LoginRequestDTO request)
@@ -62,15 +63,50 @@ namespace BackendClinicProject.Controllers
                     return Unauthorized("Invalid credentials");
                 }
 
-                // 2. Verify the password
+                // 2. Account lockout check (Gap 2) - runs BEFORE the password check.
+                //    The lockout state lives in the database, so it survives restarts.
+                var lockout = clsUser.GetAccountLockout(user.UserID);
+                DateTime utcNow = DateTime.UtcNow;
+
+                if (lockout.LockedUntil.HasValue && lockout.LockedUntil.Value > utcNow)
+                {
+                    TimeSpan remaining = lockout.LockedUntil.Value - utcNow;
+                    int minutesLeft = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
+                    int retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
+
+                    // Retry-After tells clients how many seconds to wait.
+                    Response.Headers["Retry-After"] = retryAfterSeconds.ToString();
+
+                    clsSecurityLog.Log(clsSecurityLog.EventLoginFail, user.UserID, user.UserName, ip,
+                        "Login attempt while account is locked");
+
+                    return StatusCode(StatusCodes.Status423Locked,
+                        $"Account locked. Try again in {minutesLeft} minute{(minutesLeft == 1 ? "" : "s")}.");
+                }
+
+                // 3. Verify the password
                 bool isValidPassword = clsPasswordHasher.VerifyPassword(attemptedPassword, user.Password);
                 if (!isValidPassword)
                 {
-                    clsSecurityLog.Log(clsSecurityLog.EventLoginFail, user.UserID, user.UserName, ip, "Wrong password");
+                    // Count the wrong password in the database. On the 5th failure
+                    // the stored procedure sets LockedUntil = now + 15 minutes.
+                    var afterFailure = clsUser.IncrementFailedLogin(user.UserID);
+                    bool isNowLocked = afterFailure.LockedUntil.HasValue
+                                       && afterFailure.LockedUntil.Value > DateTime.UtcNow;
+
+                    clsSecurityLog.Log(clsSecurityLog.EventLoginFail, user.UserID, user.UserName, ip,
+                        isNowLocked ? "Wrong password - account locked" : "Wrong password");
+
+                    if (isNowLocked)
+                    {
+                        clsSecurityLog.Log(clsSecurityLog.EventAccountLocked, user.UserID, user.UserName, ip,
+                            $"Account locked for {clsUser.LockoutMinutes} minutes after {clsUser.MaxFailedAttempts} failed login attempts");
+                    }
+
                     return Unauthorized("Invalid credentials");
                 }
 
-                // 3. Reject deactivated accounts (checked after the password so the
+                // 4. Reject deactivated accounts (checked after the password so the
                 //    endpoint cannot be used to discover which accounts exist).
                 if (!user.Active)
                 {
@@ -80,10 +116,19 @@ namespace BackendClinicProject.Controllers
                         "This account is deactivated. Please contact your administrator.");
                 }
 
-                // 4. Generate JWT via helper (reads Jwt settings from configuration)
+                // 5. Correct password: clear the failed-login counter and any expired lock.
+                bool accountWasLocked = lockout.LockedUntil.HasValue;
+                clsUser.ResetFailedLogin(user.UserID);
+                if (accountWasLocked)
+                {
+                    clsSecurityLog.Log(clsSecurityLog.EventAccountUnlocked, user.UserID, user.UserName, ip,
+                        "Account unlocked after a successful login");
+                }
+
+                // 6. Generate JWT via helper (reads Jwt settings from configuration)
                 string jwt = clsJWT.Gen(user);
 
-                // 5. Generate Refresh Token
+                // 7. Generate Refresh Token
                 var refresh = clsRefreshToken.Create(user.UserID);
                 if (refresh == null)
                     return StatusCode(500, "Could not create refresh token.");
@@ -91,7 +136,7 @@ namespace BackendClinicProject.Controllers
                 clsSecurityLog.Log(clsSecurityLog.EventLoginSuccess, user.UserID, user.UserName, ip,
                     $"Role: {user.RoleName}");
 
-                // 6. Return both
+                // 8. Return both
                 return Ok(new
                 {
                     token = jwt,

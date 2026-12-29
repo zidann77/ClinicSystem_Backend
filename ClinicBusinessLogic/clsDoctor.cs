@@ -107,6 +107,12 @@ namespace ClinicBusinessLogic
        
         public  bool Save()
         {
+            // W2: A Doctor must reference a Person that already exists in
+            // dbo.People. This class never inserts a Person, and an invalid
+            // PersonID is rejected before any Doctor row is written.
+            if (PersonINFO == null || PersonINFO.PersonID <= 0)
+                return false;
+
             switch (Mode)
             {
                 case enMode.AddNew:

@@ -4,6 +4,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -38,6 +39,7 @@ namespace BackendClinicProject.Controllers
         [HttpGet("{id}", Name = "GetMedicalRecordById")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public IActionResult GetMedicalRecordById(int id)
         {
@@ -48,6 +50,21 @@ namespace BackendClinicProject.Controllers
                 {
                     return NotFound($"Medical record with ID {id} not found.");
                 }
+
+                // Gap 1: a Patient may only read records whose appointment is theirs.
+                if (User.IsInRole("Patient"))
+                {
+                    int.TryParse(User.FindFirst("PersonID")?.Value, out int personId);
+                    clsPatient? loggedInPatient = clsPatient.FindByPersonId(personId);
+                    clsAppointment? appointment = clsAppointment.Find(medicalRecord.AppointmentID);
+
+                    if (loggedInPatient == null || appointment == null || appointment.PatientID != loggedInPatient.ID)
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this medical record.");
+                    }
+                }
+
                 return Ok(medicalRecord.DTO);
             }
             catch (Exception ex)
@@ -82,6 +99,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return StatusCode(StatusCodes.Status500InternalServerError, "Failed to add the medical record.");
                 }
+
+                LogAudit("MedicalRecord", "Created", medicalRecord.ID);
                 return CreatedAtRoute("GetMedicalRecordById", new { id = medicalRecord.ID }, medicalRecord.DTO);
             }
             catch (Exception ex)
@@ -119,6 +138,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return StatusCode(StatusCodes.Status500InternalServerError, "Failed to update the medical record.");
                 }
+
+                LogAudit("MedicalRecord", "Updated", id);
                 return Ok(existingMedicalRecord.DTO);
             }
             catch (Exception ex)
@@ -152,6 +173,8 @@ namespace BackendClinicProject.Controllers
                 {
                     return StatusCode(StatusCodes.Status500InternalServerError, "Failed to delete the medical record.");
                 }
+
+                LogAudit("MedicalRecord", "Deleted", id);
                 return Ok($"Medical record with ID {id} deleted successfully.");
             }
             catch (Exception ex)
@@ -161,6 +184,17 @@ namespace BackendClinicProject.Controllers
             }
         }
 
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
+        }
     }
 }

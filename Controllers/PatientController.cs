@@ -81,20 +81,23 @@ namespace BackendClinicProject.Controllers
 
                 var patient = clsPatient.Find(id);
 
-                if(User.IsInRole("Patient"))
-                {
-                    int loggedInUserId = int.Parse(
-                        User.FindFirst(ClaimTypes.NameIdentifier)!.Value
-                    );
-                    if(loggedInUserId != id)
-                    {
-                        return Forbid("You are not authorized to access this patient's data.");
-                    }
-                }
-
                 if (patient == null)
                 {
                     return NotFound($"Patient with ID {id} not found.");
+                }
+
+                // Gap 1: a Patient may only read their own patient record.
+                // The JWT carries PersonID, so map PersonID -> Patient.ID first.
+                if (User.IsInRole("Patient"))
+                {
+                    int.TryParse(User.FindFirst("PersonID")?.Value, out int personId);
+                    clsPatient? loggedInPatient = clsPatient.FindByPersonId(personId);
+
+                    if (loggedInPatient == null || loggedInPatient.ID != patient.ID)
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this patient's data.");
+                    }
                 }
 
                 // نُرجع الـ DTO الخاص بكائن البزنس مباشرة للفرونت إند
@@ -141,7 +144,7 @@ namespace BackendClinicProject.Controllers
 
                     newPatientDTO.ID = patient.ID;
 
-
+                    LogAudit("Patient", "Created", patient.ID);
                     return CreatedAtAction(nameof(GetPatientById), new { id = patient.ID }, newPatientDTO);
                 }
 
@@ -179,14 +182,17 @@ namespace BackendClinicProject.Controllers
                     return NotFound($"Patient with ID {id} not found.");
                 }
 
+                // Gap 1: a Patient may only update their own patient record.
+                // The JWT carries PersonID, so map PersonID -> Patient.ID first.
                 if (User.IsInRole("Patient"))
                 {
-                    int loggedInUserId = int.Parse(
-                        User.FindFirst(ClaimTypes.NameIdentifier)!.Value
-                    );
-                    if (loggedInUserId != id)
+                    int.TryParse(User.FindFirst("PersonID")?.Value, out int personId);
+                    clsPatient? loggedInPatient = clsPatient.FindByPersonId(personId);
+
+                    if (loggedInPatient == null || loggedInPatient.ID != patient.ID)
                     {
-                        return Forbid("You are not authorized to access this patient's data.");
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this patient's data.");
                     }
                 }
 
@@ -197,6 +203,7 @@ namespace BackendClinicProject.Controllers
 
                 if (patient.Save())
                 {
+                    LogAudit("Patient", "Updated", id);
                     return Ok("Patient updated successfully."); // أو NoContent() حسب رغبتك
                 }
                 else
@@ -232,6 +239,7 @@ namespace BackendClinicProject.Controllers
 
                 if (clsPatient.Delete(id))
                 {
+                    LogAudit("Patient", "Deleted", id);
                     return Ok($"Patient with ID {id} has been deleted.");
                 }
 
@@ -243,6 +251,19 @@ namespace BackendClinicProject.Controllers
                 return StatusCode(StatusCodes.Status500InternalServerError, $"An error occurred: {ex.Message}");
 
             }
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
     }
 }

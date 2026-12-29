@@ -5,6 +5,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net.Mail;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -91,6 +92,11 @@ namespace BackendClinicProject.Controllers
                     FromName = fromName
                 });
 
+                // W7: audit the admin change. Never include the SMTP password.
+                LogAdminAction(
+                    "EmailSettingsUpdated",
+                    $"SMTP settings updated for {fromEmail}");
+
                 return Ok(ToClient(_settingsService.GetForClient()));
             }
             catch (Exception ex)
@@ -127,7 +133,10 @@ namespace BackendClinicProject.Controllers
             CancellationToken cancellationToken)
         {
             if (!_emailService.IsConfigured)
+            {
+                LogAdminAction("EmailSettingsTested", "Test email failed (email service not configured)");
                 return BadRequest("Save a host and a From email before sending a test message.");
+            }
 
             string? requested = request?.Email?.Trim();
             string fromEmail = _emailService.Settings.FromEmail.Trim();
@@ -135,7 +144,10 @@ namespace BackendClinicProject.Controllers
             string recipient = string.IsNullOrWhiteSpace(requested) ? fromEmail : requested;
 
             if (!MailAddress.TryCreate(recipient, out MailAddress? parsed))
+            {
+                LogAdminAction("EmailSettingsTested", "Test email failed (invalid recipient address)");
                 return BadRequest("The test email address is not valid.");
+            }
 
             recipient = parsed.Address;
 
@@ -156,7 +168,12 @@ namespace BackendClinicProject.Controllers
             }
 
             if (!allowed)
+            {
+                LogAdminAction(
+                    "EmailSettingsTested",
+                    $"Test email to {recipient} failed (recipient not allowed)");
                 return BadRequest("For safety, test emails can only be sent to the sender address or a registered user.");
+            }
 
             try
             {
@@ -169,6 +186,11 @@ namespace BackendClinicProject.Controllers
 
                 await _emailService.SendAsync(new[] { recipient }, "Clinic email settings test", body, cancellationToken);
 
+                // W7: record the test attempt result (target address only).
+                LogAdminAction(
+                    "EmailSettingsTested",
+                    $"Test email to {recipient} succeeded");
+
                 return Ok(new
                 {
                     sent = true,
@@ -179,19 +201,46 @@ namespace BackendClinicProject.Controllers
             catch (SmtpException ex)
             {
                 clsLogger.LogException(ex, "SMTP failure while sending a test email.");
+                LogAdminAction(
+                    "EmailSettingsTested",
+                    $"Test email to {recipient} failed (SMTP rejection)");
                 return StatusCode(StatusCodes.Status502BadGateway,
                     $"The mail server rejected the message: {ex.Message}");
             }
             catch (InvalidOperationException ex)
             {
+                LogAdminAction(
+                    "EmailSettingsTested",
+                    $"Test email to {recipient} failed (email service unavailable)");
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, ex.Message);
             }
             catch (Exception ex)
             {
                 clsLogger.LogException(ex, "Unexpected error while sending a test email.");
+                LogAdminAction(
+                    "EmailSettingsTested",
+                    $"Test email to {recipient} failed (unexpected error)");
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     "An unexpected error occurred while sending the test email.");
             }
+        }
+
+        /// <summary>
+        /// W7: writes one SecurityLogs row for an admin action. The acting user
+        /// comes from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAdminAction(string eventType, string details)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.Log(
+                eventType: eventType,
+                userId: userId,
+                username: userName,
+                ipAddress: ipAddress,
+                details: details);
         }
     }
 }

@@ -67,7 +67,8 @@ namespace BackendClinicProject
                     {
                         if(int.Parse(User.FindFirst("PersonID")?.Value ?? "0") != Person.PersonID)
                         {
-                            return Forbid("You are not authorized to access this person's information.");
+                            return StatusCode(StatusCodes.Status403Forbidden,
+                                "You are not authorized to access this person's information.");
                         }
                     }
                 }
@@ -107,6 +108,7 @@ namespace BackendClinicProject
 
                 if (newPerson.Save())
                 {
+                    LogAudit("Person", "Created", newPerson.PersonID);
                     return CreatedAtRoute("GetPersonByID", new { id = newPerson.PersonID }, newPerson.ToDTO());
                 }
                 else
@@ -145,7 +147,8 @@ namespace BackendClinicProject
                 {
                     if (int.Parse(User.FindFirst("PersonID")?.Value ?? "0") != Updateperson.PersonID)
                     {
-                        return Forbid("You are not authorized to access this person's information.");
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this person's information.");
                     }
                 }
                 Updateperson.FirstName = updatedPersonDTO.FirstName;
@@ -156,6 +159,7 @@ namespace BackendClinicProject
 
                 if (Updateperson.Save())
                 {
+                    LogAudit("Person", "Updated", id);
                     return Ok(Updateperson.ToDTO());
                 }
                 else
@@ -189,6 +193,7 @@ namespace BackendClinicProject
 
                 if (clsPerson.DeletePerson(id))
                 {
+                    LogAudit("Person", "Deleted", id);
                     return Ok($"Person with ID {id} has been deleted.");
                 }
                 else
@@ -203,6 +208,17 @@ namespace BackendClinicProject
             }
         }
 
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
+        }
     }
 }

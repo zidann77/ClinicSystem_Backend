@@ -154,6 +154,42 @@ namespace ClinicDataAccess
             return list;
         }
 
+        /// <summary>
+        /// Finds the patient record linked to a person (Gap 1 ownership checks).
+        /// The JWT only carries the PersonID claim, so controllers use this to
+        /// translate PersonID -> Patient.ID before comparing with a record's PatientID.
+        /// </summary>
+        public static PatientDTO? GetPatientByPersonID(int personId)
+        {
+            if (personId <= 0)
+                return null;
+
+            using (SqlConnection conn = new SqlConnection(clsDataAccessSettings.ConnectionString))
+            using (SqlCommand cmd = new SqlCommand("pat.Get_PatientByPersonID", conn))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@PersonID", personId);
+
+                conn.Open();
+
+                using (SqlDataReader reader = cmd.ExecuteReader())
+                {
+                    if (reader.Read())
+                    {
+                        return new PatientDTO
+                        {
+                            ID = (int)reader["ID"],
+                            PersonID = (int)reader["PersonID"],
+                            Status = (byte)reader["Status"],
+                            Age = reader["Age"] as byte?,
+                            Notes = reader["Notes"].ToString() ?? string.Empty
+                        };
+                    }
+                }
+            }
+            return null;
+        }
+
         public static bool IsPatientExists(int personId)
         {
             bool exists = false;

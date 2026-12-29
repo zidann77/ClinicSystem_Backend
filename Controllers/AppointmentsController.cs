@@ -4,6 +4,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -42,6 +43,7 @@ namespace BackendClinicProject.Controllers
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public ActionResult<AppointmentDTO> GetAppointmentByID(int id)
         {
@@ -54,6 +56,19 @@ namespace BackendClinicProject.Controllers
 
                 if (appointment == null)
                     return NotFound($"Appointment with ID {id} not found.");
+
+                // Gap 1: a Patient may only read their own appointments.
+                if (User.IsInRole("Patient"))
+                {
+                    int.TryParse(User.FindFirst("PersonID")?.Value, out int personId);
+                    clsPatient? loggedInPatient = clsPatient.FindByPersonId(personId);
+
+                    if (loggedInPatient == null || appointment.PatientID != loggedInPatient.ID)
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this appointment.");
+                    }
+                }
 
                 return Ok(appointment.DTO);
             }
@@ -86,6 +101,7 @@ namespace BackendClinicProject.Controllers
                 if (!isDeleted)
                     return NotFound($"Appointment with ID {id} not found or could not be deleted.");
 
+                LogAudit("Appointment", "Deleted", id);
                 return Ok($"Appointment with ID {id} has been deleted successfully.");
             }
             catch (Exception ex)
@@ -132,6 +148,7 @@ namespace BackendClinicProject.Controllers
                         StatusCodes.Status500InternalServerError,
                         "An error occurred while adding the appointment.");
 
+                LogAudit("Appointment", "Created", appointment.ID);
 
                 return CreatedAtAction(
                     "GetAppointmentById",
@@ -193,6 +210,7 @@ namespace BackendClinicProject.Controllers
                         StatusCodes.Status500InternalServerError,
                         "An error occurred while updating the appointment.");
 
+                LogAudit("Appointment", "Updated", id);
 
                 return Ok(existingAppointment.DTO);
             }
@@ -205,6 +223,19 @@ namespace BackendClinicProject.Controllers
                     StatusCodes.Status500InternalServerError,
                     $"An error occurred: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
     }
 }

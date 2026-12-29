@@ -4,6 +4,7 @@ using ClinicDTO;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BackendClinicProject.Controllers
 {
@@ -39,8 +40,9 @@ namespace BackendClinicProject.Controllers
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public ActionResult<DoctorDTO> GetDoctorByID(int id)
+        public ActionResult<InvoiceDTO> GetInvoiceById(int id)
         {
             if (id <= 0)
                 return BadRequest("Invalid ID provided.");
@@ -50,8 +52,27 @@ namespace BackendClinicProject.Controllers
                 var invoice = clsInvoice.Find(id);
                 if (invoice == null)
                     return NotFound($"Invoice with ID {id} not found.");
-                else
-                    return Ok(invoice.DTO);
+
+                // Gap 1: a Patient may only read invoices linked to one of their
+                // own appointments (Invoices has no PatientID; the link is
+                // Appointments.InvoiceID -> Invoices.ID).
+                if (User.IsInRole("Patient"))
+                {
+                    int.TryParse(User.FindFirst("PersonID")?.Value, out int personId);
+                    clsPatient? loggedInPatient = clsPatient.FindByPersonId(personId);
+
+                    bool invoiceBelongsToPatient = loggedInPatient != null &&
+                        clsAppointment.GetAllAppointments().Any(a =>
+                            a.InvoiceID == invoice.ID && a.PatientID == loggedInPatient.ID);
+
+                    if (!invoiceBelongsToPatient)
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden,
+                            "You are not authorized to access this invoice.");
+                    }
+                }
+
+                return Ok(invoice.DTO);
             }
             catch (Exception ex)
             {
@@ -75,8 +96,9 @@ namespace BackendClinicProject.Controllers
                 bool isDeleted = clsInvoice.Delete(id);
                 if (!isDeleted)
                     return NotFound($"Invoice with ID {id} not found or could not be deleted.");
-                else
-                    return Ok($"Invoice with ID {id} has been deleted successfully.");
+
+                LogAudit("Invoice", "Deleted", id);
+                return Ok($"Invoice with ID {id} has been deleted successfully.");
             }
             catch (Exception ex)
             {
@@ -106,8 +128,9 @@ namespace BackendClinicProject.Controllers
                 bool isAdded = invoice.Save();
                 if (!isAdded)
                     return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while adding the invoice.");
-                else
-                    return CreatedAtAction("GetDoctorByID", new { id = invoice.ID }, invoice.DTO);
+
+                LogAudit("Invoice", "Created", invoice.ID);
+                return CreatedAtAction("GetInvoiceById", new { id = invoice.ID }, invoice.DTO);
             }
             catch (Exception ex)
             {
@@ -140,8 +163,9 @@ namespace BackendClinicProject.Controllers
                 bool isUpdated = existingInvoice.Save();
                 if (!isUpdated)
                     return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while updating the invoice.");
-                else
-                    return Ok(existingInvoice.DTO);
+
+                LogAudit("Invoice", "Updated", id);
+                return Ok(existingInvoice.DTO);
             }
             catch (Exception ex)
             {
@@ -149,6 +173,19 @@ namespace BackendClinicProject.Controllers
                 return StatusCode(StatusCodes.Status500InternalServerError, $"An error occurred: {ex.Message}");
             }
 
+        }
+
+        /// <summary>
+        /// Gap 3: writes one SecurityLogs row after a successful create/update/delete.
+        /// The acting user is taken from the JWT claims, never from the request body.
+        /// </summary>
+        private void LogAudit(string entity, string action, int entityId)
+        {
+            int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int id) ? id : null;
+            string? userName = User.FindFirstValue(ClaimTypes.Name);
+            string ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            clsSecurityLog.LogEntityAction(entity, action, entityId, userId, userName, ipAddress);
         }
     }
 }
