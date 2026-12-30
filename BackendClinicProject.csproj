@@ -11,18 +11,22 @@
     <Compile Remove="ClinicDataAccess\**" />
     <Compile Remove="ClinicDTO\**" />
     <Compile Remove="SecurityLayer\**" />
+    <Compile Remove="Medvero.Maintenance\**" />
     <Content Remove="ClinicBusinessLogic\**" />
     <Content Remove="ClinicDataAccess\**" />
     <Content Remove="ClinicDTO\**" />
     <Content Remove="SecurityLayer\**" />
+    <Content Remove="Medvero.Maintenance\**" />
     <EmbeddedResource Remove="ClinicBusinessLogic\**" />
     <EmbeddedResource Remove="ClinicDataAccess\**" />
     <EmbeddedResource Remove="ClinicDTO\**" />
     <EmbeddedResource Remove="SecurityLayer\**" />
+    <EmbeddedResource Remove="Medvero.Maintenance\**" />
     <None Remove="ClinicBusinessLogic\**" />
     <None Remove="ClinicDataAccess\**" />
     <None Remove="ClinicDTO\**" />
     <None Remove="SecurityLayer\**" />
+    <None Remove="Medvero.Maintenance\**" />
   </ItemGroup>
 
   <ItemGroup>
