@@ -46,7 +46,7 @@ A complete, dependency-free clinic management system: an **ASP.NET Core 8** REST
 
 ### Security Hardening
 
-- **Audit trail** in `dbo.SecurityLogs` covering 8 event types: `LoginSuccess`, `LoginFail`, `RefreshSuccess`, `RefreshFail`, `PasswordChange`, `PasswordReset`, `AccountDeactivated`, `RateLimitExceeded`.
+- **Audit trail** in `dbo.SecurityLogs` covering **37 event types** (10 auth, 24 CRUD, 3 admin). See `SECURITY_NOTES.md` for the full list.
 - **CORS** — Production uses an explicit allow-list (`Cors:AllowedOrigins`); Development allows any origin for local static frontends.
 - **HSTS + HTTPS redirection** in Production.
 - **Swagger UI only in Development** (returns 404 in Production).
@@ -171,7 +171,7 @@ Medvero/                                  ← repository root (docs and git file
 │   ├── SecurityLayer/                    ← PBKDF2 password hasher, AES helper
 │   ├── GlobalClasses/                    ← clsLogger, clsJWT
 │   ├── Services/                         ← EmailService, EmailSettingsService
-│   ├── DataBase/                         ← Clinic_DataBase.sql, SecurityLogs.sql
+│   ├── DataBase/                         ← SQL setup scripts (tables + procedures)
 │   ├── Properties/launchSettings.json
 │   └── BackendClinicProject.http
 │
@@ -230,19 +230,23 @@ Medvero/                                  ← repository root (docs and git file
    - `BackendClinicProject/DataBase/Clinic_DataBase.sql` — tables
      (`People`, `Roles`, `Users`, `Doctors`, `Patients`, `Appointments`,
      `Invoices`, `MedicalRecords`) and their CRUD stored procedures.
+   - `BackendClinicProject/DataBase/AccountLockout.sql` — lockout columns on
+     `dbo.Users` plus the account-lockout stored procedures.
    - `BackendClinicProject/DataBase/SecurityLogs.sql` — `dbo.SecurityLogs`
      table plus `Insert_SecurityLog`, `GetRecent_SecurityLogs` and
-     `DeleteOld_SecurityLogs`. The script is idempotent and safe to re-run.
-3. **Refresh tokens:** the API also requires the `dbo.RefreshTokens` table and
-   its five stored procedures — `Insert_RefreshToken`,
-   `Get_RefreshTokenByToken`, `Revoke_RefreshToken`,
-   `RevokeAll_RefreshTokensForUser`, `DeleteExpired_RefreshTokens`. They exist
-   in the working local `DBClinic` database, but **no SQL script for them is
-   checked in yet**. Before deploying to a fresh server, script them out of your
-   working database (SSMS: right-click the table / stored procedures →
-   *Script … as → CREATE*) and save them as `DataBase/RefreshTokens.sql`, or
-   copy the working `DBClinic` database.
-4. **Users:** the project ships no default credentials. Use your existing
+     `DeleteOld_SecurityLogs`.
+   - `BackendClinicProject/DataBase/RefreshTokens.sql` — `dbo.RefreshTokens`
+     table plus `Insert_RefreshToken`, `Get_RefreshTokenByToken`,
+     `Revoke_RefreshToken`, `RevokeAll_RefreshTokensForUser` and
+     `DeleteExpired_RefreshTokens`.
+   - `BackendClinicProject/DataBase/EmailSettings.sql` — SMTP settings table
+     and its stored procedures.
+   - `BackendClinicProject/DataBase/PatientByPersonId.sql` — patient lookup by
+     `PersonID`.
+   - `BackendClinicProject/DataBase/ServiceRunLogs.sql` — maintenance-service
+     run-log table and cleanup procedure.
+   All feature scripts are idempotent and safe to re-run.
+3. **Users:** the project ships no default credentials. Use your existing
    `DBClinic` data, or — for a brand-new database — seed a role named `Admin`
    in `dbo.Roles` and one user in `dbo.Users` whose password is a PBKDF2 hash
    produced by `SecurityLayer.clsPasswordHasher.HashPassword(...)`
@@ -381,7 +385,7 @@ Full details, production secret requirements and a pre-push checklist live in
   reset-password requests per minute per IP; rejections are logged as
   `RateLimitExceeded`.
 - Refresh-token **rotation**: a refresh token can be used only once.
-- All security events are written to `dbo.SecurityLogs` (8 event types).
+- All security events are written to `dbo.SecurityLogs` (37 event types: 10 auth, 24 CRUD, 3 admin).
 - Production requires a unique ≥32-byte `JWT__SECRET_KEY` (48 random bytes
   recommended) and an explicit CORS allow-list; both are fail-fast.
 - Development secrets (`appsettings.Development.json`, weak `sa` password) are
